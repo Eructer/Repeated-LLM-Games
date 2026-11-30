@@ -1,0 +1,21 @@
+[project]
+name = "repeated-llm-games"
+version = "0.1.0"
+description = "Extending the Repeated llm games paper"
+readme = "README.md"
+authors = [
+    { name = "CobaltGoldCS", email = "cobaltgoldcsprinks@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = []
+
+[project.optional-dependencies]
+gemini = ["google-genai>=3.6.1"]
+openai = ["openai>=3.60.0"]
+
+[project.scripts]
+repeated-llm-games = "repeated_llm_games:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
