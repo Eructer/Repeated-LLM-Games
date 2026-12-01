@@ -62,6 +62,29 @@ if importlib.util.find_spec("google") and importlib.util.find_spec("google.genai
 
     AVAILABLE_ADAPTERS.append("google")
 
+if importlib.util.find_spec("anthropic") is not None:
+    import anthropic
+
+    class AnthropicAdapter(LLMAdapter):
+        def __init__(self, client: anthropic.Anthropic, model_name: str):
+            self.client = client
+            self.model_name = model_name
+            super().__init__()
+
+        def call(self, text: str) -> str:
+            response = self.client.messages.create(
+                model=self.model_name,
+                max_tokens=4096,
+                messages=[
+                    {"role": "user", "content": text}
+                ]
+            )
+
+            return response.content[0].text
+
+    AVAILABLE_ADAPTERS.append("anthropic")
+
+
 
 if __name__ == "__main__":
     print("List of supported ADAPTERS according to library configuration")

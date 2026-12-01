@@ -7,11 +7,14 @@ authors = [
     { name = "CobaltGoldCS", email = "cobaltgoldcsprinks@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "python-dotenv>=1.2.4",
+]
 
 [project.optional-dependencies]
 gemini = ["google-genai>=3.6.1"]
 openai = ["openai>=3.60.0"]
+anthropic = ["anthropic>=2.15.0"]
 
 [project.scripts]
 repeated-llm-games = "repeated_llm_games:main"
