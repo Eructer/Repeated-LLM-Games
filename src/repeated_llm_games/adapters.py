@@ -84,6 +84,26 @@ if importlib.util.find_spec("anthropic") is not None:
 
     AVAILABLE_ADAPTERS.append("anthropic")
 
+if importlib.util.find_spec("ollama"):
+    import ollama
+    
+    class OllamaAdapter(LLMAdapter):
+        def __init__(self, client: ollama.Client, model_name: str, type: "local" or "remote" = "local"):
+            self.type = type
+            self.client = client
+            self.model_name = model_name
+            super().__init__()
+
+        def call(self, text: str) -> str:
+            response = self.client.chat(
+                model=self.model_name,
+                messages=[{"role" : "user", "content" : text}],
+            )
+
+            return response["message"]["content"]
+    
+    AVAILABLE_ADAPTERS.append("ollama")
+
 
 
 if __name__ == "__main__":
