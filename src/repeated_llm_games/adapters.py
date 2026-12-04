@@ -98,9 +98,14 @@ if importlib.util.find_spec("ollama"):
             response = self.client.chat(
                 model=self.model_name,
                 messages=[{"role" : "user", "content" : text}],
+                think = False,
+                options = {"num_ctx" : 4096}
             )
 
             return response["message"]["content"]
+
+        def unload(self):
+            self.client.chat(model=self.model_name, messages=[], keep_alive = 0)
     
     AVAILABLE_ADAPTERS.append("ollama")
 
