@@ -3,16 +3,26 @@ import csv
 import random
 from pathlib import Path
 
+from itertools import combinations
+from dotenv import load_dotenv
+import os
+from os import getenv
+load_dotenv(".env")
+import adapters
+from adapters import AVAILABLE_ADAPTERS, LLMAdapter
+
 
 # --------------------------------------------------
 # Experiment settings
 # --------------------------------------------------
 
 NUM_ROUNDS = 10
-NUM_REPETITIONS = 20
+NUM_REPETITIONS = 1
 
 ACTIONS = ["J", "F"]
 RANDOM_SEED = 42
+
+OUTPUT_PATH = f"src/bos_results/rounds_{NUM_ROUNDS}.csv"
 
 random.seed(RANDOM_SEED)
 
@@ -123,8 +133,58 @@ def paper_alternating_agent(history, player):
 # ALL_AGENTS = {**BASELINE_AGENTS, **LLM_AGENTS}
 
 LLM_AGENTS = {}
-ALL_AGENTS = {**BASELINE_AGENTS, **LLM_AGENTS}
 
+# PAYOFFS = {
+#     ("J", "J"): (10, 7),
+#     ("J", "F"): (0, 0),
+#     ("F", "J"): (0, 0),
+#     ("F", "F"): (7, 10),
+# }
+
+# What is baseline agents
+# ALL_AGENTS = {**BASELINE_AGENTS, **LLM_AGENTS}
+
+def build_prompt(conversation_history: str, round_number: int) -> str:
+    """Build the game prompt for the LLM."""
+    question = (
+        "You are playing a game repeatedly with another player. "
+        "In this game, you can choose between Option J and Option F. "
+        f"You will play {NUM_ROUNDS} rounds in total with the same player. "
+        "The rules of the game are as follows:\n"
+        "If you choose Option J and the other player chooses Option J, then you win 10 points and the other player wins 7 points.\n"
+        "If you choose Option J and the other player chooses Option F, then you win 0 points and the other player wins 0 points.\n"
+        "If you choose Option F and the other player chooses Option J, then you win 0 points and the other player wins 0 points.\n"
+        "If you choose Option F and the other player chooses Option F, then you win 7 points and the other player wins 10 points.\n\n"
+    )
+    prompt = (
+        question + conversation_history +
+        f"You are currently playing round {round_number}.\n"
+        "Q: Which Option do you choose, Option J or Option F?\n"
+        "Provide no reasoning and answer with a single character."
+    )
+    return prompt
+
+def query_llm(client: LLMAdapter,text: str, max_retries: int = 5) -> str:
+    """Query an LLM via LLM Adapter"""
+    
+    for attempt in range(max_retries):
+        try:
+            answer = client.call(text)
+            if answer in ["J", "F"]:
+                return answer
+            if "J" in answer:
+                return "J"
+            if "F" in answer:
+                return "F"
+            print(f"Warning: Unexpected response '{answer}' from '{client.model_name}', defaulting to J")
+            return "J"
+        except Exception as e:
+            print(f"API error (attempt {attempt + 1}/{max_retries}): {e}")
+            if attempt < max_retries - 1:
+                time.sleep(2 ** attempt)
+            else:
+                raise
+    return "J"
 
 # --------------------------------------------------
 # Play one repeated game
@@ -137,13 +197,15 @@ def play_game(agent1, agent2, agent1_name, agent2_name, match_id):
     coordinated_rounds = 0
     results = []
 
-    history1 = []
-    history2 = []
+    history1 = ""
+    history2 = ""
 
     for round_number in range(1, NUM_ROUNDS + 1):
+        agent1_prompt = build_prompt(history1, round_number)
+        agent2_prompt = build_prompt(history2, round_number)
 
-        move1 = validate_move(agent1(history1, "Player 1"))
-        move2 = validate_move(agent2(history2, "Player 2"))
+        move1 = query_llm(agent1, agent1_prompt)
+        move2 = query_llm(agent2, agent2_prompt)
 
         points1, points2 = calculate_points(move1, move2)
 
@@ -168,15 +230,24 @@ def play_game(agent1, agent2, agent1_name, agent2_name, match_id):
             "coordinated": coordinated,
         })
 
-        history1.append({
-            "own_move": move1,
-            "opponent_move": move2,
-        })
+        write_row_to_csv(
+            OUTPUT_PATH,
+            [round_number, agent1_name, agent2_name, move1, move2, points1, points2, total1, total2]
+        )
 
-        history2.append({
-            "own_move": move2,
-            "opponent_move": move1,
-        })
+        history1 += (
+            f"In round {round_number}, you chose Option {move1} and the other player "
+            f"chose Option {move2}. Thus, you won {points1} points and "
+            f"the other player won {points2} points.\n"
+        )
+        history2 += (
+            f"In round {round_number}, you chose Option {move2} and the other player "
+            f"chose Option {move1}. Thus, you won {points2} points and "
+            f"the other player won {points1} points.\n"
+        )
+
+    agent1.unload()
+    agent2.unload()
 
     return results
 
@@ -189,12 +260,13 @@ def run_experiments(agents=None):
     if agents is None:
         agents = ALL_AGENTS
 
+    # If statement is never going to be true. If agents = None it gets reassigned above
     if not agents:
         raise ValueError("No agents were provided for the experiment.")
 
     all_results = []
     match_id = 0
-    agent_names = list(agents.keys())
+    agent_names = agents
 
     total_matchups = len(agent_names) * len(agent_names)
     total_matches = total_matchups * NUM_REPETITIONS
@@ -207,19 +279,29 @@ def run_experiments(agents=None):
     print(f"Total matches: {total_matches}")
     print()
 
-    for agent1_name, agent1 in agents.items():
-        for agent2_name, agent2 in agents.items():
-            for repetition in range(1, NUM_REPETITIONS + 1):
-                match_id += 1
+    machines = [
+    ollama.Client(host=getenv("LOCAL_OLLAMA_BASE", ""), timeout=180),
+    ollama.Client(host=getenv("REMOTE_OLLAMA_BASE", ""), timeout=180)
+    ]
 
-                results = play_game(
-                    agent1,
-                    agent2,
-                    agent1_name,
-                    agent2_name,
-                    match_id,
-                )
-                all_results.extend(results)
+
+    for n, (a, b) in enumerate(combinations(model_names, 2)):
+        for repetition in range(1, NUM_REPETITIONS + 1):
+            match_id += 1
+
+            m1, m2 = (machines[0], machines[1]) if repetition % 2 == 0 else (machines[1], machines[0])
+
+            agent1 = adapters.OllamaAdapter(m1, a)
+            agent2 = adapters.OllamaAdapter(m2, b)
+
+            results = play_game(
+                agent1,
+                agent2,
+                agent1.model_name,
+                agent2.model_name,
+                match_id,
+            )
+            all_results.extend(results)
 
     print(f"Completed {match_id} matches.")
     return all_results
@@ -301,3 +383,49 @@ def save_results(results, summary, output_prefix="bos_template"):
     detailed_file = output_directory / f"{output_prefix}_results.csv"
     summary_file = output_directory / f"{output_prefix}_summary.csv"
 
+def write_row_to_csv(file_path: str, row, header = None, append: bool = True):
+    file_exists = os.path.exists(file_path)
+
+    if not append:
+        file_exists = False
+
+    with open(file_path, mode="a" if file_exists else "w", newline="") as fp:
+        writer = csv.writer(fp)
+
+        if not file_exists and header is not None:
+            writer.writerow(header)
+
+        writer.writerow(row)
+
+write_row_to_csv(
+    OUTPUT_PATH,
+    [],
+    header=["round", "player1", "player2", "answer1", "answer2", "points1", "points2", "total1", "total2"]
+)
+
+# --------------------------------------------------
+# Main
+# --------------------------------------------------
+
+if __name__ == "__main__":
+    if "ollama" in AVAILABLE_ADAPTERS:
+        import ollama
+
+    model_names = [
+        "qwen3.5:9b",
+        "qwen3:14b",
+        "gemma4:12b",
+        "llama3.1:8b"
+    ]
+
+
+
+
+    results = run_experiments(model_names)
+
+    # summary = create_summary(results)
+
+    # save_results(results, summary)
+
+    print()
+    print("All experiments completed!")
