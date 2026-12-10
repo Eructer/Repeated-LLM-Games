@@ -16,7 +16,7 @@ from adapters import AVAILABLE_ADAPTERS, LLMAdapter
 # Experiment settings
 # --------------------------------------------------
 
-NUM_ROUNDS = 10
+NUM_ROUNDS = 60
 NUM_REPETITIONS = 1
 
 ACTIONS = ["J", "F"]
