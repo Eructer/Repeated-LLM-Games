@@ -1,0 +1,7 @@
+ollama
+google-genai
+openai
+anthropic
+dotenv
+pandas
+matplotlib
